@@ -1,0 +1,160 @@
+{
+  "site_ids": [
+    "station00",
+    "station01",
+    "station02",
+    "station04",
+    "station06",
+    "station07",
+    "station08",
+    "station09"
+  ],
+  "timezone": "Asia/Shanghai",
+  "source_clock": "UTC",
+  "history_columns": [
+    "local_total_irradiance",
+    "local_diffuse_irradiance",
+    "local_temperature",
+    "local_pressure",
+    "local_wind_u",
+    "local_wind_v",
+    "source_power"
+  ],
+  "target_index": 6,
+  "allow_archived_nwp": false,
+  "interval_min": 15,
+  "history_relative_ticks": [
+    -96,
+    -1
+  ],
+  "optimizer": {
+    "algorithm": "Adam",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "weight_decay": 0,
+    "clip": false,
+    "lr_by_epoch": [
+      0.0001,
+      0.0001,
+      0.0001,
+      0.0001,
+      5e-05,
+      5e-05,
+      2.5e-05,
+      2.5e-05
+    ]
+  },
+  "per_site_per_epoch": 2304,
+  "batch_size": 32,
+  "batches_per_epoch": 576,
+  "updates": 4608,
+  "ar_spaca": {
+    "paired_hours": 24,
+    "local_total_irradiance_gt_w_m2": 20,
+    "correlation_to_strength": "clip((0.70-rho)/0.10,0,1)"
+  },
+  "checkpoint": "lowest daylight mean squared capacity error during selection, earliest if tied",
+  "daylight_elevation_gt_degrees": 10,
+  "statistics": {
+    "calendar_block_days": 7,
+    "repetitions": 8000,
+    "random_seed": 20261213,
+    "limits": [
+      0.025,
+      0.975
+    ],
+    "calendar_draws": "paired by station, model and seed within each split",
+    "pool_periods": false
+  },
+  "seeds": [
+    371639,
+    514229,
+    829157
+  ],
+  "horizons": [
+    16,
+    48,
+    96
+  ],
+  "periods_exclusive_end": {
+    "B": {
+      "fit_end": "2018-11-01",
+      "selection_end": "2018-11-20",
+      "scoring_end": "2019-01-01"
+    },
+    "A": {
+      "fit_end": "2019-01-01",
+      "selection_end": "2019-01-22",
+      "scoring_end": "2019-02-26"
+    }
+  },
+  "sites": {
+    "station00": {
+      "capacity_kw": 6600,
+      "coordinates": [
+        38.04778,
+        114.95139
+      ],
+      "prefix_limit": 20227
+    },
+    "station01": {
+      "capacity_kw": 20000,
+      "coordinates": [
+        38.18306,
+        117.45722
+      ],
+      "prefix_limit": 23385
+    },
+    "station02": {
+      "capacity_kw": 17000,
+      "coordinates": [
+        38.05728,
+        114.19887
+      ],
+      "prefix_limit": 21302
+    },
+    "station04": {
+      "capacity_kw": 20000,
+      "coordinates": [
+        39.5155,
+        114.86767
+      ],
+      "prefix_limit": 23385
+    },
+    "station06": {
+      "capacity_kw": 15000,
+      "coordinates": [
+        36.89891,
+        114.54841
+      ],
+      "prefix_limit": 21772
+    },
+    "station07": {
+      "capacity_kw": 20000,
+      "coordinates": [
+        36.64403,
+        113.64187
+      ],
+      "prefix_limit": 23049
+    },
+    "station08": {
+      "capacity_kw": 20000,
+      "coordinates": [
+        36.70761,
+        113.89999
+      ],
+      "prefix_limit": 23184
+    },
+    "station09": {
+      "capacity_kw": 20000,
+      "coordinates": [
+        38.731417,
+        115.059855
+      ],
+      "prefix_limit": 17001
+    }
+  }
+}
