@@ -1,36 +1,36 @@
 # HelioRoute-PV: Forecasting photovoltaic power with solar geometry and multiscale orthogonal decoding
 
-[中文](README.md) · **English**
+**English** · [中文](README-CN.md)
 
-**Zhongyuan Lv · Liejun Wang · Feng Yan**  
+**Zhongyuan Lv, Liejun Wang, Feng Yan**  
 Xinjiang University
 
-## Research questions
+HelioRoute-PV predicts the next **4, 12 or 24 hours** of photovoltaic power from the preceding 24 hours of observations at one plant. Eight plants share model weights during training. At forecast time, the model uses local measurements and solar positions calculated from the plant's location and timestamps.
 
-Setting nighttime forecasts to zero can lower all-hour error without improving daylight forecasts. What changes when a baseline uses the same solar rule? If a forecast follows ramps but misses the overall level, which decoder readout sets the mean?
+This repository implements the model and two comparisons from the study.
 
-HelioRoute-PV builds on [Crossformer](https://github.com/Thinklab-SJTU/Crossformer). Eight plants share model parameters. Each forecast uses 24 hours of local measurements from a single plant and solar geometry computed from time and location. Separate fits predict 4, 12 and 24 hours ahead.
+- **How much does the solar output rule contribute?** Apply it to a saved Crossformer forecast and compare the raw and corrected errors at the same weights.
+- **Which decoder readout sets the forecast level?** Compare free summation with multiscale orthogonal decoding (MSOD). Before the solar rule acts, only the final readout directly sets the mean of each four-hour block.
 
-![Four-hour architecture](figures/architecture.png)
+![HelioRoute-PV architecture for a four-hour forecast](figures/architecture.png)
 
-| Mechanism | Function |
-|---|---|
-| Solar-geometry-conditioned decoding (SGCD) | Initializes decoder queries using known future geometry |
-| Anti-redundancy solar-phase-aligned cross-attention (AR-SPACA) | Penalizes phase mismatches for the power channel at decoder layer two |
-| Multiscale orthogonal decoding (MSOD) | Assigns within-hour detail, hourly contrast, half-block contrast and four-hour means to four serial readouts |
-| Solar-consistent feasibility projection head (SFPH) | Clips negative power, attenuates twilight output and sets night power to zero after reconstruction |
+The [model](models/helioroute.py) initializes queries from solar geometry (SGCD) and uses a phase penalty when the second decoder layer retrieves power history (AR-SPACA). MSOD assigns within-hour detail, hourly contrast, half-block contrast and the block mean to successive readouts. The solar output rule (SFPH) acts once on the reconstructed forecast. It clips negative power, attenuates twilight output and sets nighttime power to zero.
 
-The final readout directly sets the four-hour mean before correction. A daylight mask or nonlinear output rule can change the mean. The diagram uses illustrative curves.
+## Quick start
 
-## Quick checks
-
-From the repository root, reproduce all 96 entries of Table 3 from plant and seed aggregates with the Python standard library.
+Clone the repository and check the published results with Python's standard library. This step requires no GPU, PVOD files or trained weights.
 
 ```bash
+git clone https://github.com/MVTC-Lab/HelioRoute-PV.git
+cd HelioRoute-PV
 python scripts/verify_results.py
 ```
 
-Use a separate Python 3.9 environment. The study used PyTorch 2.2.2 with CUDA 12.1. See the [PyTorch installation guide](https://pytorch.org/get-started/previous-versions/) for matching builds.
+The script rebuilds all 96 entries of [Table 3](results/Table_3.csv) from the [plant and seed scores](results/by_plant_seed.csv). It checks the unrounded values to an absolute tolerance of 1e-12 and prints three all-hour mean absolute error (MAE) reductions.
+
+## Requirements
+
+Use Python 3.9 with [the pinned dependencies](requirements.txt). The study used PyTorch 2.2.2 with CUDA 12.1. See the [PyTorch build guide](https://pytorch.org/get-started/previous-versions/) for platform-specific installation commands.
 
 ```bash
 conda create -n helioroute python=3.9 -y
@@ -40,65 +40,110 @@ python scripts/check_model.py
 python run.py --help
 ```
 
-The model checks use synthetic inputs for all three horizons. They verify reconstruction, orthogonality, the solar rule, the issue cutoff and 96 epoch sampling orders. These commands perform no training.
+The model check uses synthetic inputs. It verifies all three output shapes, orthogonal reconstruction, the solar rule, the observation cutoff and 96 epoch sampling orders.
 
-## Data
+## Data preparation
 
-Obtain PVOD from the [dataset authors](https://github.com/yaotc/PVODataset) or [Science Data Bank](https://doi.org/10.11922/sciencedb.01094). Follow the provider's conditions and cite [Yao et al., Solar Energy (2021)](https://doi.org/10.1016/j.solener.2021.09.050). Put the unmodified UTC files `station00.csv`, `station01.csv`, `station02.csv`, `station04.csv`, `station06.csv`, `station07.csv`, `station08.csv` and `station09.csv` in `data/PVOD/`.
+Obtain the **Photovoltaic Power Output Dataset (PVOD)** from [Science Data Bank](https://doi.org/10.11922/sciencedb.01094). Read the [dataset authors' instructions](https://github.com/yaotc/PVODataset), use the data for scientific research and cite [Yao et al. (2021)](https://doi.org/10.1016/j.solener.2021.09.050).
 
-- `pvod.py` converts timestamps to UTC+8 and constructs seven channels from measured total and diffuse irradiance, temperature, pressure, two wind components and power. Archived weather forecasts are ignored. Scaling statistics and phase strength use only fitting rows.
-- History ends 15 minutes before issue. Targets begin 15 minutes after issue. Fitting candidates advance every 15 minutes. Selection and scoring use a two-hour issue grid. The loader handles missing observations and an isolated clock anomaly.
-- In period A, fitting ends before 1 January 2019. Selection covers 1–21 January. The scoring partition spans 22 January through 25 February, with its first day reserved for history. Period B provides four-hour paired fits. See [configuration](configs/protocol.json) for boundaries. Both periods informed development and their calendars overlap. There is no independent test period.
+Place the original UTC files under the repository root as shown below. Leave their timestamps unchanged.
+
+```text
+data/PVOD/
+├── station00.csv
+├── station01.csv
+├── station02.csv
+├── station04.csv
+├── station06.csv
+├── station07.csv
+├── station08.csv
+└── station09.csv
+```
+
+The [loader](pvod.py) converts UTC to local time (UTC+8). Its seven channels are total and diffuse irradiance, temperature, pressure, two wind components and measured power. It excludes archived numerical weather predictions. Plant scaling and phase penalties use fitting data only.
+
+For a 10:00 forecast, the last observed value is from 09:45 and the first target is at 10:15. Candidate training windows advance every 15 minutes. Selection and evaluation use a two-hour issue grid. Check the data before fitting.
 
 ```bash
 python run.py check --data data/PVOD --period A --horizon 16 --seed 371639
 ```
 
-This checks history boundaries, window counts per plant and sampling orders. If a check fails, verify source version, field names and time zone.
+If window counts or sampling orders differ, check the source files, column names and time zone against the [protocol](configs/protocol.json) and [expected counts](configs/expected.json).
 
-## Fitting and scoring
+## Training
 
-The following commands train one model, then evaluate its selected checkpoint. Use a new output directory for each invocation.
+Train the four-hour model in period A with the first study seed. Run all commands from the repository root and use a fresh output directory for each run.
 
 ```bash
 python run.py train --data data/PVOD --period A --model D1 --sfph all --horizon 16 --seed 371639 --output runs/A16_D1_371639
+```
+
+Each epoch samples 2,304 windows per plant. Eight epochs with batches of 32 give 4,608 updates. The earliest epoch with the lowest daylight mean squared error (MSE) on the selection dates supplies the checkpoint.
+
+| Argument | Values used in the study |
+|---|---|
+| `--horizon` | `16`, `48` or `96` quarter-hour steps. Each horizon has its own fit. |
+| `--seed` | `371639`, `514229` or `829157` |
+| `--period` | `A` for the three-horizon study. `B` supports the four-hour D0 and D1 comparison with `--sfph all`. |
+| `--model` | `D1` for HelioRoute-PV, `D0` for free summation or `Crossformer` for the plain backbone |
+| `--sfph` | `all` applies the rule during training, selection and scoring. `post` applies it only at scoring. `off` disables it. |
+
+The four-hour controls `no_SGCD`, `no_AR_SPACA` and `Swap34` use `--sfph all`. The released swap option uses independent sampling. The historical exchange experiment used an earlier sampling schedule.
+
+## Evaluation
+
+Training writes `selected.pth` and scores the selected checkpoint. To evaluate a trusted local checkpoint again, use the matching model, period, horizon and fitting policy.
+
+```bash
 python run.py evaluate --data data/PVOD --period A --model D1 --sfph all --horizon 16 --seed 371639 --checkpoint runs/A16_D1_371639/selected.pth --output runs/A16_D1_371639_eval
 ```
 
-| Argument | Study settings |
+Check `run.json` for aggregate scores, `daily.csv` for daily error totals and `plant_scores.csv` for plant averages.
+
+| Comparison | How to run it |
 |---|---|
-| `--horizon` | 16, 48 or 96 quarter-hour steps, fitted independently |
-| `--seed` | 371639, 514229 or 829157 |
-| `--model` | `D1` full model, `D0` free summation, `Crossformer` plain backbone. Four-hour controls also support `no_SGCD`, `no_AR_SPACA` and `Swap34` |
-| `--sfph` | `all` during fitting, selection and inference, `post` at inference only, `off` disables the rule throughout |
+| Main benchmark | Fit `--model D1 --sfph all` and `--model Crossformer --sfph off` separately. |
+| Output rule at fixed weights | Evaluate the same plain Crossformer checkpoint with `--sfph off` and `--sfph post`. |
+| Decoder assignment | Fit `D0` and `D1` separately with `--sfph post`, using the same seed and horizon. |
+| Four-hour removal of SFPH | Fit `--model D1 --sfph off` and compare with the main four-hour model. |
 
-For the primary comparison use `D1 --sfph all` and `Crossformer --sfph off`. Rescore the same plain checkpoint with `--sfph post` for the postprocessing control. For the matched decoding ablation train D0 and D1 separately with `--sfph post`. The four-hour removal of SFPH uses `D1 --sfph off`. Here `Swap34` uses the independent sampler. The historical exchange experiment used an earlier schedule. Always match the checkpoint to its model and fitting policy.
+## Results
 
-Each epoch samples 2,304 windows per plant, in batches of 32. Eight epochs give 4,608 updates. The earliest minimum daylight capacity-normalized selection MSE determines the saved weights. The run also produces `run.json`, `daily.csv` and `plant_scores.csv`.
+The table reports **all-hour MAE in period A** as a fraction of installed capacity. We average issue dates within each plant, then give plants and seeds equal weight. The last row gives equal weight to each horizon. Daylight scores in the linked files include only targets with solar elevation above 10°.
 
-## Development results in period A
+| Horizon | Crossformer | Crossformer + SFPH | HelioRoute-PV |
+|---|---:|---:|---:|
+| 4 h | 0.037631 | 0.030804 | 0.030399 |
+| 12 h | 0.044361 | 0.040271 | 0.040497 |
+| 24 h | 0.048525 | 0.044287 | 0.043713 |
+| **Mean all-hour MAE** | **0.043506** | **0.038454** | **0.038203** |
 
-Errors use fractions of installed capacity. Daylight requires solar elevation above 10°. Average over issue dates within each plant, then weight plants and seeds equally. See [Table 3](results/Table_3.csv) for all five models and the postprocessing control, and [Table 4](results/Table_4.csv) for the four-hour ablations.
+HelioRoute-PV reduced mean all-hour MAE by **12.19%** relative to plain Crossformer. Applying SFPH to the same Crossformer predictions reduced it by **11.61%**. The remaining reduction relative to the corrected baseline was **0.65%** (95% date-block interval −1.06% to 2.23%). Daylight MSE and MAE fell at 4 and 24 hours and rose at 12 hours.
 
-| Horizon | Model | Daylight MSE | Daylight MAE | All-hour MSE | All-hour MAE |
-|---|---|---:|---:|---:|---:|
-| 4 h | Crossformer | 0.014318 | 0.083091 | 0.005313 | 0.037631 |
-| 4 h | Crossformer + SFPH | 0.014318 | 0.083086 | 0.005161 | 0.030804 |
-| 4 h | HelioRoute-PV | 0.014015 | 0.081920 | 0.005057 | 0.030399 |
-| 12 h | Crossformer | 0.022439 | 0.108197 | 0.008202 | 0.044361 |
-| 12 h | Crossformer + SFPH | 0.022438 | 0.108184 | 0.008147 | 0.040271 |
-| 12 h | HelioRoute-PV | 0.023095 | 0.108752 | 0.008378 | 0.040497 |
-| 24 h | Crossformer | 0.026660 | 0.120798 | 0.009653 | 0.048525 |
-| 24 h | Crossformer + SFPH | 0.026659 | 0.120791 | 0.009595 | 0.044287 |
-| 24 h | HelioRoute-PV | 0.026011 | 0.118845 | 0.009368 | 0.043713 |
-| Mean | Crossformer | 0.021139 | 0.104029 | 0.007723 | 0.043506 |
-| Mean | Crossformer + SFPH | 0.021138 | 0.104020 | 0.007634 | 0.038454 |
-| Mean | HelioRoute-PV | 0.021040 | 0.103173 | 0.007601 | 0.038203 |
+In a separate comparison, both decoders used SFPH only at inference. MSOD reduced daylight MAE relative to free summation by 2.42% at four hours (95% interval 0.19% to 4.26%) and 0.55% at 12 hours. MAE increased by 0.19% at 24 hours. Both longer-horizon intervals included zero.
 
-The full model reduced equally weighted all-hour MAE by 12.19% relative to plain Crossformer. Adding the solar rule to Crossformer alone reduced it by 11.61%. Relative to that adjusted baseline the reduction was 0.65% with a 95% date-block interval of [−1.06%, 2.23%]. Daylight errors increased at 12 hours.
+- [Full benchmark](results/Table_3.csv) includes all five models and the fixed-weight output control.
+- [Four-hour ablations](results/Table_4.csv) retain the anomalous free-sum fit with repeated zero forecasts.
+- [Paired comparisons](results/paired.csv) report changes, date-block intervals and counts of improved plants and seeds.
 
-With SFPH only at inference, D1 reduced daylight MAE relative to D0 by 2.42%, 0.55% and −0.19% at 4, 12 and 24 hours. Both longer intervals included zero. Table 4 retains the anomalous four-hour D0 fit with repeated zeros under training-time SFPH. See [plant and seed scores](results/by_plant_seed.csv) and [paired intervals](results/paired.csv).
+## Reproducibility
 
-## Scope
+Period A uses records before 1 January 2019 for fitting and 1–21 January for model selection. The scoring partition runs from 22 January through 25 February. The first day supplies history. Period B overlaps the period A fitting calendar. Both periods informed model development. Neither is an independent test set.
 
-This distribution contains the consolidated model, plain backbone, selected controls and study aggregates. The other three external baselines are represented by results only. Raw observations, individual labels, checkpoints and third-party training programs are excluded. The model preserves the study's parameter names and sampling protocol. A CPU comparison using 12 archived checkpoints and synthetic inputs matched the original forward outputs. Random initialization may vary by runtime. Training was not repeated for this release.
+This release contains a consolidated implementation, the plain [Crossformer](https://github.com/Thinklab-SJTU/Crossformer) backbone, selected controls and aggregate scores. DLinear, PatchTST and iTransformer are included as results only. Obtain raw data from the provider. The repository excludes individual targets, trained checkpoints and third-party training programs.
+
+On synthetic inputs, the implementation matched the original forward outputs for 12 archived checkpoints on CPU. Initialization can vary across runtime versions. The release checks did not repeat training.
+
+## Citation
+
+This entry identifies the [code revision cited in the manuscript](https://github.com/MVTC-Lab/HelioRoute-PV/tree/4fde995df7d651c0f7d00b4755fef4d4b90be18e).
+
+```bibtex
+@misc{lv_helioroute_pv,
+  author       = {Lv, Zhongyuan and Wang, Liejun and Yan, Feng},
+  title        = {{HelioRoute-PV}: Forecasting photovoltaic power with solar geometry and multiscale orthogonal decoding},
+  howpublished = {GitHub repository},
+  url          = {https://github.com/MVTC-Lab/HelioRoute-PV},
+  note         = {Code revision 4fde995}
+}
+```
