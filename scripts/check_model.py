@@ -9,8 +9,8 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from models import HelioRoutePV
 from models.helioroute import components
-from pvod import EXPECTED, STATIONS, array_hash, starts, TICK
-from solar_geometry import solar_geometry_features
+from data.data_loader import EXPECTED, STATIONS, array_hash, starts, TICK
+from utils.solar_geometry import solar_geometry_features
 
 
 @torch.no_grad()
